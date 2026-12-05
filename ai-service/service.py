@@ -1,15 +1,14 @@
 import subprocess
 import tempfile
+import os
+from urllib.error import URLError
+from pydantic import BaseModel, Field
+from classifier import PROMPT_VERSION, Classification, classify_document
 from pathlib import Path
-
 from fastapi import FastAPI, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
-
 from extract import extract_document
-
-
 app = FastAPI(title="DocVerify Extraction Service")
-
 MAX_FILE_BYTES = 5 * 1024 * 1024
 
 FILE_SUFFIXES = {
@@ -54,3 +53,36 @@ async def extract_upload(request: Request):
             raise HTTPException(422, "The document could not be read.") from None
 
     return {"status": result["status"], "pages": result["pages"]}
+
+class PageForClassification(BaseModel):
+    page: int = Field(ge=1)
+    text: str | None
+
+
+class ClassificationRequest(BaseModel):
+    pages: list[PageForClassification] = Field(min_length=1)
+
+
+class ClassificationResponse(Classification):
+    model_name: str
+    prompt_version: str
+
+
+@app.post("/classify", response_model=ClassificationResponse)
+def classify_pages(request: ClassificationRequest):
+    pages = [page.model_dump() for page in request.pages]
+
+    try:
+        result = classify_document(pages)
+    except TimeoutError:
+        raise HTTPException(504, "Document classification timed out.") from None
+    except URLError:
+        raise HTTPException(503, "The model service is unavailable.") from None
+    except (ValueError, KeyError):
+        raise HTTPException(502, "The model returned an invalid response.") from None
+
+    return ClassificationResponse(
+        **result.model_dump(),
+        model_name=os.environ["CHAT_MODEL"],
+        prompt_version=PROMPT_VERSION,
+    )

@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from typing import Literal
 from .extraction import ExtractionResult, extract_review_document
 from pydantic import BaseModel
-
+from .classification import ReviewerClassification, classify_review_document
 from .login import current_user
 from .registration import RegisteredUser
 
@@ -134,3 +134,13 @@ def extract_document_for_review(
     reviewer: RegisteredUser = Depends(require_reviewer),
 ):
     return extract_review_document(document_id, reviewer.id)
+
+@router.post(
+    "/documents/{document_id}/classification",
+    response_model=ReviewerClassification,
+)
+def classify_document_for_review(
+    document_id: int,
+    reviewer: RegisteredUser = Depends(require_reviewer),
+):
+    return classify_review_document(document_id, reviewer.id)

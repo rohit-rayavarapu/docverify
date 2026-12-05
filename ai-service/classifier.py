@@ -7,7 +7,8 @@ from urllib.request import Request, urlopen
 from pydantic import BaseModel, ConfigDict, Field
 
 
-PROMPT_FILE = Path(__file__).parent / "prompts" / "v1" / "classify.txt"
+PROMPT_VERSION = "v2"
+PROMPT_FILE = Path(__file__).parent / "prompts" / PROMPT_VERSION / "classify.txt"
 
 
 class Classification(BaseModel):
