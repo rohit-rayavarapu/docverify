@@ -9,13 +9,16 @@ RUN apt-get update \
 
 WORKDIR /app
 
-COPY requirements.txt .
+COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY extract.py service.py classifier.py field_extractor.py ./
+COPY knowledge_chunks.py knowledge_embeddings.py index_knowledge.py ./
 COPY prompts/ ./prompts/
+COPY knowledge-base/ ./knowledge-base/
 
 ENV XDG_CACHE_HOME=/tmp
 USER nobody
 
+EXPOSE 8081
 CMD ["python", "-m", "uvicorn", "service:app", "--host", "0.0.0.0", "--port", "8081"]
