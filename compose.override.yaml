@@ -8,6 +8,11 @@ services:
     environment:
       OLLAMA_URL: http://ollama:11434
       CHAT_MODEL: "${CHAT_MODEL:-qwen2.5:3b}"
+      PGHOST: "vector-db"
+      PGPORT: "5432"
+      PGDATABASE: "vectors"
+      PGUSER: "docverify"
+      PGPASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
 
 volumes:
   ollama_models:
