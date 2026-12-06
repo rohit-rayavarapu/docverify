@@ -13,7 +13,7 @@ COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY extract.py service.py classifier.py field_extractor.py ./
-COPY knowledge_chunks.py knowledge_embeddings.py index_knowledge.py ./
+COPY knowledge_chunks.py knowledge_embeddings.py index_knowledge.py knowledge_retrieval.py ./
 COPY prompts/ ./prompts/
 COPY knowledge-base/ ./knowledge-base/
 
