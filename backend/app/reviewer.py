@@ -1,4 +1,5 @@
 import psycopg
+from .document_fields import SavedDocumentFields, get_or_extract_fields
 from fastapi.responses import Response
 from .documents import DocumentListItem, DocumentSummary
 from fastapi import APIRouter, Depends, HTTPException
@@ -144,3 +145,11 @@ def classify_document_for_review(
     reviewer: RegisteredUser = Depends(require_reviewer),
 ):
     return classify_review_document(document_id, reviewer.id)
+
+
+@router.post("/documents/{document_id}/fields", response_model=SavedDocumentFields)
+def extract_fields_for_review(
+    document_id: int,
+    reviewer: RegisteredUser = Depends(require_reviewer),
+):
+    return get_or_extract_fields(document_id, reviewer.id)
