@@ -1,11 +1,13 @@
 import subprocess
 import tempfile
 import os
+from field_extractor import DocumentFields, extract_fields
+from field_extractor import PROMPT_VERSION as FIELD_PROMPT_VERSION
 from urllib.error import URLError
 from pydantic import BaseModel, Field
 from classifier import PROMPT_VERSION, Classification, classify_document
 from pathlib import Path
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from starlette.concurrency import run_in_threadpool
 from extract import extract_document
 app = FastAPI(title="DocVerify Extraction Service")
@@ -86,3 +88,24 @@ def classify_pages(request: ClassificationRequest):
         model_name=os.environ["CHAT_MODEL"],
         prompt_version=PROMPT_VERSION,
     )
+
+class FieldExtractionRequest(BaseModel):
+    pages: list[PageForClassification] = Field(min_length=1)
+
+
+@app.post("/extract-fields", response_model=DocumentFields)
+def extract_document_fields(request: FieldExtractionRequest, response: Response):
+    pages = [page.model_dump() for page in request.pages]
+
+    try:
+        fields = extract_fields(pages)
+    except TimeoutError:
+        raise HTTPException(504, "Field extraction timed out.") from None
+    except URLError:
+        raise HTTPException(503, "The model service is unavailable.") from None
+    except (ValueError, KeyError):
+        raise HTTPException(502, "The model returned invalid field data.") from None
+
+    response.headers["X-Model-Name"] = os.environ["CHAT_MODEL"]
+    response.headers["X-Prompt-Version"] = FIELD_PROMPT_VERSION
+    return fields
