@@ -16,6 +16,7 @@ COPY extract.py service.py classifier.py field_extractor.py ./
 COPY knowledge_chunks.py knowledge_embeddings.py index_knowledge.py knowledge_retrieval.py ./
 COPY prompts/ ./prompts/
 COPY knowledge-base/ ./knowledge-base/
+COPY verifier.py ./
 
 ENV XDG_CACHE_HOME=/tmp
 USER nobody
