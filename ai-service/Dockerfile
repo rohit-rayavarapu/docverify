@@ -18,6 +18,7 @@ COPY prompts/ ./prompts/
 COPY knowledge-base/ ./knowledge-base/
 COPY verifier.py transcript_completeness.py institution_check.py grade_check.py language_check.py ./
 COPY verification_report.py report_pipeline.py ./
+COPY revocation_check.py ./
 ENV XDG_CACHE_HOME=/tmp
 USER nobody
 

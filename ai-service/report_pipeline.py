@@ -2,6 +2,7 @@ from grade_check import check_grade
 from institution_check import check_institution
 from knowledge_retrieval import retrieve_chunks
 from language_check import check_language
+from revocation_check import check_revocation
 from transcript_completeness import check_transcript_completeness
 from verification_report import build_report
 from verifier import DocumentCitation, verify_category
@@ -63,5 +64,15 @@ def generate_report(
             "what minimum IELTS Academic overall band is accepted?"
         )
     checks.append(check_language(fields, pages, language_rules, english_required=english_required))
+
+    number = (fields.get("document_number") or {}).get("value")
+    issuer_name = (fields.get("issuer") or {}).get("value")
+    revocation_passages = []
+    if number and issuer_name:
+        revocation_passages = retrieve_chunks(
+            f"Demo registry revocation record. Issuer: {issuer_name}. "
+            f"Credential number: {number}. Registry status: Revoked."
+        )
+    checks.append(check_revocation(fields, pages, revocation_passages))
 
     return build_report(checks)
