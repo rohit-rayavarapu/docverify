@@ -1,13 +1,17 @@
-from psycopg.types.json import Jsonb
-from datetime import datetime
-from typing import Literal
 import json
 import os
+from datetime import datetime
+from typing import Literal
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+
 import psycopg
 from fastapi import HTTPException
+from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
+
+from .classification import classify_review_document
+from .document_fields import get_or_extract_fields
 
 
 class VerificationReport(BaseModel):
@@ -59,15 +63,15 @@ def get_saved_report(document_id: int, reviewer_id: int) -> SavedVerificationRep
     except psycopg.OperationalError:
         raise HTTPException(503, "The application database is unavailable.") from None
 
+
 def request_verification_report(payload: dict) -> tuple[VerificationReport, str, str]:
-    base_url = os.getenv("AI_SERVICE_URL", "http://ai-service:8081").rstrip("/")
+    base = os.getenv("AI_SERVICE_URL", "http://ai-service:8081").rstrip("/")
     request = Request(
-        f"{base_url}/verification-report",
+        f"{base}/verification-report",
         data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-
     try:
         with urlopen(request, timeout=300) as response:
             report = VerificationReport.model_validate(json.load(response))
@@ -87,9 +91,7 @@ def request_verification_report(payload: dict) -> tuple[VerificationReport, str,
 
     if not model_name or not prompt_version:
         raise HTTPException(502, "The AI service returned incomplete report metadata.")
-
     return report, model_name, prompt_version
-
 
 
 def read_report_input(db, document_id: int, reviewer_id: int) -> dict:
@@ -108,42 +110,65 @@ def read_report_input(db, document_id: int, reviewer_id: int) -> dict:
     ).fetchone()
 
     if row is None:
-        raise HTTPException(
-            409, "Complete extraction, classification, and field extraction first."
-        )
+        raise HTTPException(409, "Document evidence is incomplete. Please retry.")
 
     submitted, detected, page, quote, pages, fields = row
-    citation = {"page": page, "quote": quote} if page and quote else None
     return {
         "submitted_type": submitted,
         "detected_type": detected,
-        "classification_citation": citation,
+        "classification_citation": {"page": page, "quote": quote} if page and quote else None,
         "pages": pages,
         "fields": fields,
         "english_required": None,
     }
 
 
-def get_or_generate_report(
-    document_id: int, reviewer_id: int
-) -> SavedVerificationReport:
+def get_or_generate_report(document_id: int, reviewer_id: int) -> SavedVerificationReport:
     try:
         with psycopg.connect(connect_timeout=3) as db:
             saved = read_saved_report(db, document_id, reviewer_id)
             if saved is not None:
                 return saved
+
+            prepared = db.execute(
+                """
+                SELECT e.document_id IS NOT NULL,
+                       c.document_id IS NOT NULL,
+                       f.document_id IS NOT NULL
+                FROM documents d
+                LEFT JOIN document_extractions e ON e.document_id = d.id
+                LEFT JOIN document_classifications c ON c.document_id = d.id
+                LEFT JOIN document_fields f ON f.document_id = d.id
+                WHERE d.id = %s AND d.applicant_id <> %s
+                """,
+                (document_id, reviewer_id),
+            ).fetchone()
+
+        if prepared is None:
+            raise HTTPException(404, "Document not found.")
+
+        has_extraction, has_classification, has_fields = prepared
+        if not has_extraction:
+            # The reviewer module also imports this report module at startup.
+            # Resolve its existing extraction helper only after startup.
+            from .reviewer import extract_review_document
+
+            extract_review_document(document_id, reviewer_id)
+        if not has_classification:
+            classify_review_document(document_id, reviewer_id)
+        if not has_fields:
+            get_or_extract_fields(document_id, reviewer_id)
+
+        with psycopg.connect(connect_timeout=3) as db:
             payload = read_report_input(db, document_id, reviewer_id)
 
-        # The database transaction is closed while the model runs.
         report, model_name, prompt_version = request_verification_report(payload)
 
         with psycopg.connect(connect_timeout=3) as db:
             saved = read_saved_report(db, document_id, reviewer_id)
             if saved is not None:
                 return saved
-
-            current = read_report_input(db, document_id, reviewer_id)
-            if current != payload:
+            if read_report_input(db, document_id, reviewer_id) != payload:
                 raise HTTPException(409, "Document evidence changed. Generate the report again.")
 
             db.execute(
@@ -155,11 +180,9 @@ def get_or_generate_report(
                 """,
                 (document_id, Jsonb(report.model_dump()), model_name, prompt_version),
             )
-
             saved = read_saved_report(db, document_id, reviewer_id)
             if saved is None:
                 raise HTTPException(409, "The report could not be saved. Please retry.")
             return saved
-
     except psycopg.OperationalError:
         raise HTTPException(503, "The application database is unavailable.") from None

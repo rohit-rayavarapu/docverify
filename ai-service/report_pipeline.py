@@ -15,10 +15,19 @@ def generate_report(
     classification_citation: DocumentCitation | None,
     english_required: bool | None,
 ) -> dict:
-    category_query = (
-        f"Submitted category: {submitted_type}. Detected category: {detected_type}. "
-        "Which document category rule applies?"
-    )
+    if detected_type == "Unknown":
+        category_query = "What should a reviewer do when the detected document type is unknown?"
+    elif submitted_type == detected_type:
+        category_query = (
+            "When the submitted and detected document categories match, "
+            "what does the category check establish?"
+        )
+    else:
+        category_query = (
+            f"Submitted category: {submitted_type}. Detected category: {detected_type}. "
+            "Which document category rule applies?"
+        )
+
     category = verify_category(
         submitted_type=submitted_type,
         detected_type=detected_type,

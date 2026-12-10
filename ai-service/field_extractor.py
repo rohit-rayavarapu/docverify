@@ -1,5 +1,6 @@
 import json
 import os
+import re
 from pathlib import Path
 from urllib.request import Request, urlopen
 
@@ -29,6 +30,42 @@ class DocumentFields(BaseModel):
     document_number: FieldEvidence | None
     grade: FieldEvidence | None
     language_score: FieldEvidence | None
+
+
+def resolve_applicant_name(text_by_page, model_evidence):
+    # Recover a missing field only from an explicit, unambiguous label.
+    labels = {}
+    for page_number, text in text_by_page.items():
+        for line in text.splitlines():
+            label, separator, raw = line.partition(":")
+            if not separator or label.strip().casefold() not in {"applicant", "applicant name"}:
+                continue
+            value = raw.strip()
+            if value:
+                key = " ".join(value.casefold().split())
+                labels.setdefault(key, FieldEvidence(value=value, page=page_number, quote=line))
+
+    if not labels:
+        return model_evidence
+    if len(labels) != 1:
+        return None
+
+    key, candidate = next(iter(labels.items()))
+    if key in {"unknown", "none", "null", "n/a", "na", "not provided", "not available", "redacted"}:
+        return None
+    if "@" in candidate.value:
+        return None
+    if model_evidence is not None:
+        model_name = " ".join(model_evidence.value.casefold().split())
+        return model_evidence if model_name == key else None
+
+    # Limit the fallback to plain name-like values. Leave complex layouts
+    # to the model and reviewer rather than copying an entire OCR line.
+    if len(candidate.value) > 120 or len(candidate.value.split()) > 8:
+        return None
+    if not re.fullmatch(r"[^\W\d_]+(?:[ '\u2019.\-]+[^\W\d_]+)*\.?", candidate.value):
+        return None
+    return candidate
 
 
 def extract_fields(pages: list[dict]) -> DocumentFields:
@@ -64,14 +101,10 @@ def extract_fields(pages: list[dict]) -> DocumentFields:
         reply = json.load(response)
 
     fields = DocumentFields.model_validate_json(reply["message"]["content"])
-
-    # Keep a value only when its quote occurs on the cited page
-    # and the quote contains the value itself.
     for name in DocumentFields.model_fields:
         evidence = getattr(fields, name)
         if evidence is None:
             continue
-
         source = text_by_page.get(evidence.page, "")
         if (
             not evidence.value.strip()
@@ -81,4 +114,5 @@ def extract_fields(pages: list[dict]) -> DocumentFields:
         ):
             setattr(fields, name, None)
 
+    fields.applicant_name = resolve_applicant_name(text_by_page, fields.applicant_name)
     return fields

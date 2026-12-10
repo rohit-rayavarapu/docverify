@@ -13,6 +13,7 @@ let accessToken = "";
 let listRequest = 0;
 
 function showSignIn(message = "") {
+  document.querySelector("dialog.review-report[open]")?.close();
   accessToken = "";
   listRequest += 1;
   loginForm.reset();
@@ -262,7 +263,13 @@ async function loadReviewQueue() {
 
       const actions = document.createElement("div");
       actions.className = "actions";
-      actions.append(button);
+const reportButton = document.createElement("button");
+reportButton.type = "button";
+reportButton.textContent = "View report";
+reportButton.setAttribute("aria-label", "View report for " + doc.original_filename);
+reportButton.addEventListener("click", () => showReviewerReport(doc, reportButton));
+
+actions.append(button, reportButton);
       for (const decision of ["Approved", "Rejected"]) {
         const action = document.createElement("button");
         action.textContent = decision === "Approved" ? "Approve" : "Reject";
@@ -495,3 +502,162 @@ registerForm.addEventListener("submit", async (event) => {
     byId("back-to-login").disabled = false;
   }
 });
+
+function renderReviewerReport(container, saved) {
+  function add(parent, tag, text) {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    parent.append(node);
+    return node;
+  }
+
+  const report = saved.report;
+  const labels = {
+    document_category: "Document category",
+    transcript_completeness: "Transcript completeness",
+    institution_recognition: "Institution recognition",
+    grade_conversion: "Grade conversion",
+    english_language_requirement: "English language requirement",
+  };
+  const priority = { Rejected: 0, "Needs Review": 1, Verified: 2 };
+  const checks = [...report.checks].sort(
+    (a, b) => (priority[a.status] ?? 3) - (priority[b.status] ?? 3)
+  );
+
+  container.replaceChildren();
+  container.className = "rr-workspace";
+  const metrics = add(container, "div", "");
+  metrics.className = "rr-metrics";
+  const verdict = add(metrics, "strong", report.overall_status);
+  verdict.dataset.status = report.overall_status;
+  const coverage = add(metrics, "span", report.confidence_score + "% evidence coverage");
+  coverage.title = report.supported_checks + " of " + report.applicable_checks + " applicable checks have both citations.";
+
+  const label = add(container, "label", "Report section");
+  const select = add(label, "select", "");
+  function option(value, text) {
+    add(select, "option", text).value = value;
+  }
+  option("overview", "Summary");
+  checks.forEach((check, index) => {
+    option(String(index), (labels[check.check] || check.check) + " — " + check.status);
+  });
+  option("metadata", "Technical details");
+
+  const panel = add(container, "section", "");
+  panel.className = "rr-pane";
+  panel.tabIndex = 0;
+  panel.setAttribute("aria-label", "Selected report section");
+
+  function display() {
+    panel.replaceChildren();
+    if (select.value === "overview") {
+      add(panel, "h3", "Summary");
+      add(panel, "p", report.summary);
+      add(panel, "small", coverage.title);
+    } else if (select.value === "metadata") {
+      add(panel, "h3", "Technical details");
+      add(panel, "p", "Configured model: " + saved.model_name);
+      add(panel, "p", "Report prompt version: " + saved.prompt_version);
+      add(panel, "p", "Generated: " + new Date(saved.generated_at).toLocaleString());
+    } else {
+      const check = checks[Number(select.value)];
+      add(panel, "h3", labels[check.check] || check.check);
+      add(panel, "p", check.explanation);
+      const source = check.knowledge_citation;
+      if (source) {
+        add(panel, "small", `Rule ${source.source_id} · Version ${source.source_version} · Chunk ${source.chunk_number}`);
+      }
+      const citations = check.document_citation
+        ? [["Document", check.document_citation]]
+        : Object.entries(check.document_citations || {});
+      for (const [field, citation] of citations) {
+        const excerpt = add(panel, "blockquote", "");
+        add(excerpt, "small", field.replaceAll("_", " ") + " · Page " + citation.page);
+        add(excerpt, "div", citation.quote);
+      }
+    }
+    panel.scrollTop = 0;
+  }
+  select.addEventListener("change", display);
+  display();
+}
+
+function showReviewerReport(doc, trigger) {
+  const token = accessToken;
+  const dialog = document.createElement("dialog");
+  dialog.className = "review-report";
+  dialog.setAttribute("aria-label", "Verification report for " + doc.original_filename);
+
+  const title = document.createElement("h2");
+  title.textContent = "Verification report";
+  const filename = document.createElement("p");
+  filename.textContent = doc.original_filename;
+
+  const message = document.createElement("p");
+  message.setAttribute("role", "status");
+  const content = document.createElement("div");
+
+  const generate = document.createElement("button");
+  generate.type = "button";
+  generate.textContent = "Generate report";
+  generate.hidden = true;
+
+  const close = document.createElement("button");
+  close.type = "button";
+  close.textContent = "Close";
+  close.addEventListener("click", () => dialog.close());
+
+  const heading = document.createElement("div");
+  heading.className = "rr-header";
+  const identity = document.createElement("div");
+  identity.append(title, filename);
+  heading.append(identity, close);
+  dialog.append(heading, message, content, generate);
+  document.body.append(dialog);
+  dialog.addEventListener("close", () => {
+    dialog.remove();
+    if (trigger.isConnected) trigger.focus();
+  }, { once: true });
+  dialog.showModal();
+
+  async function load(method) {
+    generate.disabled = true;
+    message.textContent = method === "POST" ? "Generating report…" : "Loading report…";
+
+    try {
+      const url = `/api/reviewer/documents/${doc.id}/report`;
+      const response = await sessionFetch(url, token, { method });
+      if (!dialog.open) return;
+      if (!response || token !== accessToken) {
+        dialog.close();
+        return;
+      }
+
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(error.detail || `Report request failed (${response.status}).`);
+      }
+
+      const saved = await response.json();
+      if (!dialog.open || token !== accessToken) return;
+
+      generate.hidden = saved !== null;
+      if (saved === null) {
+        message.textContent = "No report has been generated for this document.";
+      } else {
+        message.textContent = "";
+        renderReviewerReport(content, saved);
+      }
+    } catch (error) {
+      if (dialog.open && token === accessToken) {
+        message.textContent = error.message || "Could not load the verification report.";
+      }
+    } finally {
+      generate.disabled = false;
+    }
+  }
+
+  generate.addEventListener("click", () => load("POST"));
+  load("GET");
+}
