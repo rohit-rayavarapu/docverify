@@ -1,0 +1,165 @@
+from psycopg.types.json import Jsonb
+from datetime import datetime
+from typing import Literal
+import json
+import os
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+import psycopg
+from fastapi import HTTPException
+from pydantic import BaseModel, Field
+
+
+class VerificationReport(BaseModel):
+    overall_status: Literal["Verified", "Needs Review", "Rejected"]
+    confidence_score: int = Field(ge=0, le=100)
+    supported_checks: int = Field(ge=0)
+    applicable_checks: int = Field(ge=0)
+    summary: str
+    checks: list[dict]
+
+
+class SavedVerificationReport(BaseModel):
+    document_id: int
+    report: VerificationReport
+    model_name: str
+    prompt_version: str
+    generated_at: datetime
+
+
+def read_saved_report(db, document_id: int, reviewer_id: int) -> SavedVerificationReport | None:
+    row = db.execute(
+        """
+        SELECT r.report, r.model_name, r.prompt_version, r.generated_at
+        FROM documents d
+        LEFT JOIN document_verification_reports r ON r.document_id = d.id
+        WHERE d.id = %s AND d.applicant_id <> %s
+        """,
+        (document_id, reviewer_id),
+    ).fetchone()
+
+    if row is None:
+        raise HTTPException(404, "Document not found.")
+    if row[0] is None:
+        return None
+
+    return SavedVerificationReport(
+        document_id=document_id,
+        report=VerificationReport.model_validate(row[0]),
+        model_name=row[1],
+        prompt_version=row[2],
+        generated_at=row[3],
+    )
+
+
+def get_saved_report(document_id: int, reviewer_id: int) -> SavedVerificationReport | None:
+    try:
+        with psycopg.connect(connect_timeout=3) as db:
+            return read_saved_report(db, document_id, reviewer_id)
+    except psycopg.OperationalError:
+        raise HTTPException(503, "The application database is unavailable.") from None
+
+def request_verification_report(payload: dict) -> tuple[VerificationReport, str, str]:
+    base_url = os.getenv("AI_SERVICE_URL", "http://ai-service:8081").rstrip("/")
+    request = Request(
+        f"{base_url}/verification-report",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+
+    try:
+        with urlopen(request, timeout=300) as response:
+            report = VerificationReport.model_validate(json.load(response))
+            model_name = response.headers.get("X-Model-Name", "").strip()
+            prompt_version = response.headers.get("X-Prompt-Version", "").strip()
+    except HTTPError as error:
+        status = error.code if error.code in (503, 504) else 502
+        raise HTTPException(status, "The AI service could not generate the report.") from None
+    except TimeoutError:
+        raise HTTPException(504, "Report generation timed out.") from None
+    except URLError as error:
+        if isinstance(error.reason, TimeoutError):
+            raise HTTPException(504, "Report generation timed out.") from None
+        raise HTTPException(503, "The AI service is unavailable.") from None
+    except ValueError:
+        raise HTTPException(502, "The AI service returned an invalid report.") from None
+
+    if not model_name or not prompt_version:
+        raise HTTPException(502, "The AI service returned incomplete report metadata.")
+
+    return report, model_name, prompt_version
+
+
+
+def read_report_input(db, document_id: int, reviewer_id: int) -> dict:
+    row = db.execute(
+        """
+        SELECT d.document_type, c.detected_type, c.evidence_page,
+               c.evidence_quote, e.pages, f.fields
+        FROM documents d
+        JOIN document_classifications c ON c.document_id = d.id
+        JOIN document_extractions e ON e.document_id = d.id
+        JOIN document_fields f ON f.document_id = d.id
+        WHERE d.id = %s AND d.applicant_id <> %s
+        FOR SHARE OF d, c, e, f
+        """,
+        (document_id, reviewer_id),
+    ).fetchone()
+
+    if row is None:
+        raise HTTPException(
+            409, "Complete extraction, classification, and field extraction first."
+        )
+
+    submitted, detected, page, quote, pages, fields = row
+    citation = {"page": page, "quote": quote} if page and quote else None
+    return {
+        "submitted_type": submitted,
+        "detected_type": detected,
+        "classification_citation": citation,
+        "pages": pages,
+        "fields": fields,
+        "english_required": None,
+    }
+
+
+def get_or_generate_report(
+    document_id: int, reviewer_id: int
+) -> SavedVerificationReport:
+    try:
+        with psycopg.connect(connect_timeout=3) as db:
+            saved = read_saved_report(db, document_id, reviewer_id)
+            if saved is not None:
+                return saved
+            payload = read_report_input(db, document_id, reviewer_id)
+
+        # The database transaction is closed while the model runs.
+        report, model_name, prompt_version = request_verification_report(payload)
+
+        with psycopg.connect(connect_timeout=3) as db:
+            saved = read_saved_report(db, document_id, reviewer_id)
+            if saved is not None:
+                return saved
+
+            current = read_report_input(db, document_id, reviewer_id)
+            if current != payload:
+                raise HTTPException(409, "Document evidence changed. Generate the report again.")
+
+            db.execute(
+                """
+                INSERT INTO document_verification_reports
+                    (document_id, report, model_name, prompt_version)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (document_id) DO NOTHING
+                """,
+                (document_id, Jsonb(report.model_dump()), model_name, prompt_version),
+            )
+
+            saved = read_saved_report(db, document_id, reviewer_id)
+            if saved is None:
+                raise HTTPException(409, "The report could not be saved. Please retry.")
+            return saved
+
+    except psycopg.OperationalError:
+        raise HTTPException(503, "The application database is unavailable.") from None

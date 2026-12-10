@@ -1,6 +1,9 @@
 import subprocess
 import tempfile
 import os
+from fastapi import Response
+from report_pipeline import generate_report
+from verifier import DocumentCitation
 from field_extractor import DocumentFields, extract_fields
 from field_extractor import PROMPT_VERSION as FIELD_PROMPT_VERSION
 from urllib.error import URLError
@@ -109,3 +112,34 @@ def extract_document_fields(request: FieldExtractionRequest, response: Response)
     response.headers["X-Model-Name"] = os.environ["CHAT_MODEL"]
     response.headers["X-Prompt-Version"] = FIELD_PROMPT_VERSION
     return fields
+
+
+
+class ReportRequest(BaseModel):
+    submitted_type: str = Field(min_length=1)
+    detected_type: str = Field(min_length=1)
+    pages: list[PageForClassification] = Field(min_length=1)
+    fields: DocumentFields
+    classification_citation: DocumentCitation | None
+    english_required: bool | None
+
+
+@app.post("/verification-report")
+def create_verification_report(request: ReportRequest, response: Response):
+    try:
+        report = generate_report(
+            submitted_type=request.submitted_type,
+            detected_type=request.detected_type,
+            pages=[page.model_dump() for page in request.pages],
+            fields=request.fields.model_dump(),
+            classification_citation=request.classification_citation,
+            english_required=request.english_required,
+        )
+    except TimeoutError:
+        raise HTTPException(504, "Report generation timed out.") from None
+    except URLError:
+        raise HTTPException(503, "The model service is unavailable.") from None
+
+    response.headers["X-Model-Name"] = os.environ["CHAT_MODEL"]
+    response.headers["X-Prompt-Version"] = "v1"
+    return report

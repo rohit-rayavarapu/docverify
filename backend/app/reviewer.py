@@ -9,6 +9,8 @@ from pydantic import BaseModel
 from .classification import ReviewerClassification, classify_review_document
 from .login import current_user
 from .registration import RegisteredUser
+from .document_reports import SavedVerificationReport, get_saved_report
+from .document_reports import get_or_generate_report
 
 
 router = APIRouter(prefix="/api/reviewer", tags=["Reviewer"])
@@ -153,3 +155,19 @@ def extract_fields_for_review(
     reviewer: RegisteredUser = Depends(require_reviewer),
 ):
     return get_or_extract_fields(document_id, reviewer.id)
+
+
+@router.get("/documents/{document_id}/report", response_model=SavedVerificationReport | None)
+def read_report_for_review(
+    document_id: int,
+    reviewer: RegisteredUser = Depends(require_reviewer),
+):
+    return get_saved_report(document_id, reviewer.id)
+
+
+@router.post("/documents/{document_id}/report", response_model=SavedVerificationReport)
+def generate_report_for_review(
+    document_id: int,
+    reviewer: RegisteredUser = Depends(require_reviewer),
+):
+    return get_or_generate_report(document_id, reviewer.id)
