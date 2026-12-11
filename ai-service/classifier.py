@@ -1,5 +1,6 @@
 import json
 import os
+import re
 from pathlib import Path
 from typing import Literal
 from urllib.request import Request, urlopen
@@ -9,6 +10,30 @@ from pydantic import BaseModel, ConfigDict, Field
 
 PROMPT_VERSION = "v2"
 PROMPT_FILE = Path(__file__).parent / "prompts" / PROMPT_VERSION / "classify.txt"
+
+# Permit a printed serial number before the title, as seen on scanned memos.
+MEMO_HEADING = re.compile(
+    r"^[^\w\n]*(?:(?:[a-z]{0,5}[-/]?)?\d[\d/-]*[ \t]+)?"
+    r"(memorandum[ \t]+of[ \t]+marks)\b",
+    re.IGNORECASE | re.MULTILINE,
+)
+SUBJECT_LABEL = re.compile(r"\b(?:subjects?|courses?)\b", re.IGNORECASE)
+RESULT_LABEL = re.compile(r"\b(?:marks?|grades?|credits?|results?|total)\b", re.IGNORECASE)
+TITLE_SUFFIX = re.compile(
+    r"[\W_]*(?:[a-z]{1,3}|(?:memo[ ._-]*)?(?:no|number)[.: #_-]*[a-z0-9/-]*"
+    r"|[a-z._: -]{0,15}\d[\d /-]*)?[\W_]*", re.IGNORECASE
+)
+
+
+def supported_memo_heading(text: str) -> str | None:
+    for match in MEMO_HEADING.finditer(text):
+        suffix, _, body = text[match.end():].partition("\n")
+        if not TITLE_SUFFIX.fullmatch(suffix):
+            continue
+        for line in body.splitlines():
+            if SUBJECT_LABEL.search(line) and RESULT_LABEL.search(line):
+                return match.group(1)
+    return None
 
 
 class Classification(BaseModel):
@@ -45,18 +70,20 @@ def classify_document(pages: list[dict]) -> Classification:
             {"role": "user", "content": json.dumps({"pages": pages})},
         ],
     }
-
     request = Request(
         f"{base_url}/api/chat",
         data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-
     with urlopen(request, timeout=180) as response:
         reply = json.load(response)
-
     result = Classification.model_validate_json(reply["message"]["content"])
+    if result.document_type in {"Transcript", "Unknown"}:
+        for page_number, text in sorted(text_by_page.items()):
+            heading = supported_memo_heading(text)
+            if heading:
+                return Classification(document_type="Transcript", page=page_number, quote=heading)
 
     if result.document_type == "Unknown":
         return unknown()
@@ -64,5 +91,4 @@ def classify_document(pages: list[dict]) -> Classification:
     source_text = text_by_page.get(result.page, "")
     if not result.quote or not result.quote.strip() or result.quote not in source_text:
         return unknown()
-
     return result

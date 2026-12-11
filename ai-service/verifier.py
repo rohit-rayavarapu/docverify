@@ -6,18 +6,13 @@ from urllib.request import Request, urlopen
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from classifier import supported_memo_heading
+
 
 PROMPT_VERSION = "v1"
 PROMPT_FILE = Path(__file__).parent / "prompts" / PROMPT_VERSION / "verify.txt"
 
-KNOWN_CATEGORIES = {
-    "Transcript",
-    "Degree certificate",
-    "Language certificate",
-    "Other",
-}
-
-# DV-RULE-001 v1 has three passages in the current knowledge base.
+KNOWN_CATEGORIES = {"Transcript", "Degree certificate", "Language certificate", "Other"}
 CATEGORY_RULE_ID = "DV-RULE-001"
 CATEGORY_RULE_VERSION = 1
 MISMATCH_CHUNK = 1
@@ -56,21 +51,12 @@ def cited_page_text(citation: DocumentCitation, pages: list[dict]) -> str | None
 
     for page in pages:
         text = page.get("text")
-        if (
-            page.get("page") == citation.page
-            and isinstance(text, str)
-            and citation.quote in text
-        ):
+        if page.get("page") == citation.page and isinstance(text, str) and citation.quote in text:
             return text
-
     return None
 
 
-def validate_citations(
-    result: CategoryVerification,
-    pages: list[dict],
-    passages: list[dict],
-) -> None:
+def validate_citations(result: CategoryVerification, pages: list[dict], passages: list[dict]) -> None:
     document = result.document_citation
     if document is not None and cited_page_text(document, pages) is None:
         raise ValueError("Document quote was not found on the cited page.")
@@ -90,10 +76,7 @@ def validate_citations(
         raise ValueError("A verified check requires both citations.")
 
 
-def find_category_rule(
-    passages: list[dict],
-    chunk_number: int,
-) -> KnowledgeCitation | None:
+def find_category_rule(passages: list[dict], chunk_number: int) -> KnowledgeCitation | None:
     for passage in passages:
         if (
             passage.get("source_id") == CATEGORY_RULE_ID
@@ -106,15 +89,11 @@ def find_category_rule(
                 source_version=CATEGORY_RULE_VERSION,
                 chunk_number=chunk_number,
             )
-
     return None
 
 
 def request_document_citation(
-    submitted_type: str,
-    detected_type: str,
-    pages: list[dict],
-    passages: list[dict],
+    submitted_type: str, detected_type: str, pages: list[dict], passages: list[dict]
 ) -> DocumentCitation | None:
     evidence = {
         "submitted_type": submitted_type,
@@ -128,14 +107,10 @@ def request_document_citation(
         "format": CategoryVerification.model_json_schema(),
         "options": {"temperature": 0},
         "messages": [
-            {
-                "role": "system",
-                "content": PROMPT_FILE.read_text(encoding="utf-8"),
-            },
+            {"role": "system", "content": PROMPT_FILE.read_text(encoding="utf-8")},
             {"role": "user", "content": json.dumps(evidence)},
         ],
     }
-
     base_url = os.environ["OLLAMA_URL"].rstrip("/")
     request = Request(
         f"{base_url}/api/chat",
@@ -145,10 +120,7 @@ def request_document_citation(
     )
     with urlopen(request, timeout=180) as response:
         reply = json.load(response)
-
-    candidate = CategoryVerification.model_validate_json(
-        reply["message"]["content"]
-    )
+    candidate = CategoryVerification.model_validate_json(reply["message"]["content"])
     return candidate.document_citation
 
 
@@ -161,13 +133,8 @@ def verify_category(
 ) -> CategoryVerification:
     document = classification_citation
     if document is None and detected_type in KNOWN_CATEGORIES and pages:
-        document = request_document_citation(
-            submitted_type, detected_type, pages, passages
-        )
+        document = request_document_citation(submitted_type, detected_type, pages, passages)
 
-    # A name or grade may be a real quote without establishing document type.
-    # Require the detected category to appear as a complete line in both
-    # the quote and its original page before using it as heading evidence.
     heading_supported = False
     if document is not None:
         page_text = cited_page_text(document, pages)
@@ -176,6 +143,8 @@ def verify_category(
             quote_lines = {line.strip().casefold() for line in document.quote.splitlines()}
             page_lines = {line.strip().casefold() for line in page_text.splitlines()}
             heading_supported = heading in quote_lines and heading in page_lines
+            if not heading_supported and detected_type == "Transcript":
+                heading_supported = document.quote == supported_memo_heading(page_text)
 
     status = "Needs Review"
     if detected_type not in KNOWN_CATEGORIES or not heading_supported:
@@ -201,12 +170,7 @@ def verify_category(
             f"both identify a {detected_type}."
         )
 
-    knowledge = (
-        find_category_rule(passages, rule_chunk)
-        if rule_chunk is not None
-        else None
-    )
-
+    knowledge = find_category_rule(passages, rule_chunk) if rule_chunk is not None else None
     if knowledge is None:
         explanation += " No supporting rule was retrieved for this finding."
     elif rule_chunk == MATCH_CHUNK:
@@ -216,11 +180,8 @@ def verify_category(
         explanation += " The category mismatch requires reviewer assessment."
 
     result = CategoryVerification(
-        check="document_category",
-        status=status,
-        explanation=explanation,
-        document_citation=document,
-        knowledge_citation=knowledge,
+        check="document_category", status=status, explanation=explanation,
+        document_citation=document, knowledge_citation=knowledge,
     )
     validate_citations(result, pages, passages)
     return result
