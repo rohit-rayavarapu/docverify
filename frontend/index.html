@@ -67,8 +67,48 @@ select,textarea{font:inherit;color:inherit;width:100%;min-width:0;padding:.65rem
 .rr-pane p { margin: .5rem 0; }
 .rr-pane blockquote { margin: .65rem 0; border-left: 3px solid #82b8af; background: #f4f8f6; padding: .6rem .8rem; }
 .rr-pane blockquote div { white-space: pre-line; }
+:root{--ink:#212c49;--teal:#394caa;--line:#d5d9de;--muted:#526079;--bg:#f4f3ef}
+body{background:linear-gradient(125deg,#faf9f5,#eef0f4);min-height:100vh}
+body>header{background:#202947;color:white;border:0}
+.bar,main{width:min(calc(100% - 2rem),76rem)}
+.mark{border-radius:50%;background:#c9ec9f;color:#213220}.brand b{color:#c9ec9f}
+h1,.rr-pane h3{font-family:inherit;font-weight:650;letter-spacing:-.045em}
+h1{font-size:clamp(2rem,4vw,3rem)}
+.card{border-radius:12px;box-shadow:0 6px 25px #20294709}
+#reviewer-panel{border-top:4px solid #394caa}
+.actions button.approve{background:#ecf4e3;color:#27512d;border-color:#acc49d}
+.review-report{width:min(69rem,calc(100vw - 2rem));max-width:none;max-height:92dvh;border:1px solid #bec5d0;border-radius:14px;padding:0;color:var(--ink);box-shadow:0 28px 100px #131c3840;overflow:auto}
+.review-report[open]{gap:0}
+.review-report::backdrop{background:#1723409c}
+.rr-header{padding:1.15rem clamp(1rem,3vw,2rem);background:#222d50;color:white}
+.rr-header h2{font-family:inherit;font-weight:650;font-size:1.8rem}
+.rr-header p{color:#e1e4f1;font-size:.88rem}
+.rr-header button{background:transparent;color:white;border:1px solid #8290b0}
+.review-report>[role=status]:not(:empty),.review-report>button{margin:1rem;align-self:start}
+.rr-workspace{display:grid;grid-template-columns:minmax(14rem,31%) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:0;height:min(34rem,68dvh)}
+.rr-metrics{grid-column:1/-1;background:white;border-radius:0;border-bottom:1px solid var(--line);padding:.8rem clamp(1rem,3vw,2rem)}
+.rr-nav{background:#f0f1f5;padding:.75rem;overflow:auto}
+.rr-nav button{width:100%;display:flex;flex-direction:column;align-items:flex-start;text-align:left;background:transparent;color:#26334d;border:1px solid transparent;border-radius:6px;min-height:2.3rem;padding:.45rem .7rem;line-height:1.25}
+.rr-nav button small{color:#47566d;font-weight:400;margin-top:.15rem}
+.rr-nav button[aria-pressed=true]{background:white;border-color:#c3cae0;box-shadow:inset 3px 0 #394caa}
+.rr-workspace>label{display:none}
+.rr-pane{height:auto;overflow:auto;border:0;min-width:0;background:#fffefa;padding:clamp(1rem,3vw,2.4rem);overflow-wrap:anywhere}
+.rr-pane h3{font-size:clamp(1.7rem,3vw,2.5rem);line-height:1.1;margin-bottom:.85rem}
+.rr-pane p{max-width:62ch}.rr-pane blockquote{margin:.85rem 0;padding:1rem;background:#eff2fa;border-color:#566dc9}
+.rr-pane blockquote small{display:block;color:#465781;font-weight:650;margin-bottom:.35rem}
+@media(max-width:680px){.review-report{width:calc(100vw - 1rem)}.rr-workspace{display:flex;height:min(34rem,68dvh)}.rr-nav{display:none}.rr-workspace>label{display:grid;padding:.55rem 1rem;background:#f0f1f5}.rr-pane{flex:1}.rr-metrics{gap:.4rem}.rr-header{padding:.8rem 1rem}.actions{flex-wrap:wrap;max-width:100%}}
+
+:root{font-family:"Segoe UI",system-ui,sans-serif}
+.decision-dialog{color:var(--ink);width:min(28rem,calc(100vw - 2rem));max-height:90dvh;overflow:auto;border:1px solid var(--line);border-radius:16px;padding:clamp(1.25rem,4vw,2rem);box-shadow:0 20px 70px #18223b38}
+.decision-dialog::backdrop{background:#17234087}
+.decision-dialog h2{margin:0 0 .7rem;font-size:1.55rem}
+.decision-dialog p{margin:.5rem 0;color:var(--muted)}
+.decision-dialog .filename{font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.decision-dialog form{display:flex;justify-content:flex-end;gap:.65rem;flex-wrap:wrap;margin-top:1.5rem}
+.decision-dialog [value=cancel]{background:white;color:var(--ink);border-color:var(--line)}
+.decision-dialog [data-action=reject]{background:#993d42}
 </style>
-<script defer src="/app.js?v=review-compact1"></script>
+<script defer src="/app.js?v=review-dialog2"></script>
 </head>
 <body>
 <header><div class="bar"><div class="brand"><span class="mark" aria-hidden="true">✓</span>DocVerify <b>AI</b></div><button hidden id="switch-account" class="quiet">Log out</button></div></header>
@@ -114,4 +154,10 @@ select,textarea{font:inherit;color:inherit;width:100%;min-width:0;padding:.65rem
 <section class="card" id="reviewer-panel" hidden><h2>Pending reviews</h2><ul id="review-queue"></ul><p id="review-message" role="status"></p></section>
 <section class="card" id="admin-panel" hidden><h2>Registered users</h2><table><thead><tr><th scope="col">ID</th><th scope="col">Email address</th><th scope="col">Role</th></tr></thead><tbody id="admin-rows"></tbody></table><p id="admin-message" role="status"></p></section>
 </section></main>
+<dialog id="decision-dialog" class="decision-dialog" aria-labelledby="decision-title" aria-describedby="decision-file decision-note">
+<h2 id="decision-title"></h2>
+<p id="decision-file" class="filename"></p>
+<p id="decision-note">This decision is final and will be visible to the applicant.</p>
+<form method="dialog"><button value="cancel" autofocus>Cancel</button><button id="decision-submit" value="confirm"></button></form>
+</dialog>
 </body></html>
