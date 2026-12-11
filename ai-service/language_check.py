@@ -55,10 +55,28 @@ def check_language(fields, pages, passages, *, english_required: bool | None):
     )
     test_name = re.search(
         r"(?im)^[ \t]*(?:test(?:[ \t]+type)?[ \t]*:[ \t]*)?"
-        r"IELTS Academic[ \t]*\r?$",
+        r"IELTS Academic(?:[ \t]+for[ \t]+UKVI)?[ \t]*\r?$",
         page_text,
     )
-    if overall is None or test_name is None:
+    cited_score = overall.group(1) if overall is not None else None
+    if cited_score is None and test_name is not None:
+        # Use the same Overall-column reader as field extraction. Accept only
+        # a whole, cited results table; a skill score alone is insufficient.
+        lines = [" ".join(line.lower().split()) for line in quote.splitlines() if line.strip()]
+        if lines[:2] == [
+            "test results overall",
+            "listening reading writing speaking band score",
+        ]:
+            from types import SimpleNamespace
+            from field_extractor import resolve_ielts_overall_band
+
+            parsed = SimpleNamespace(grade=None, language_score=None)
+            resolve_ielts_overall_band({page_number: quote}, parsed)
+            evidence = parsed.language_score
+            if evidence is not None and evidence.quote == quote:
+                cited_score = evidence.value
+
+    if cited_score is None or test_name is None:
         result["explanation"] = "The evidence must identify IELTS Academic and an overall band."
         return result
 
@@ -68,7 +86,7 @@ def check_language(fields, pages, passages, *, english_required: bool | None):
         return result
 
     score = Decimal(raw_score)
-    if score > 9 or score != Decimal(overall.group(1)):
+    if score > 9 or score != Decimal(cited_score):
         result["explanation"] = "The extracted band is invalid or differs from its citation."
         return result
 

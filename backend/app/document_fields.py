@@ -72,7 +72,7 @@ def request_fields(document_id: int, pages: list[dict]) -> SavedDocumentFields:
         if (
             not evidence.value.strip()
             or evidence.quote not in page_text.get(evidence.page, "")
-            or evidence.value not in evidence.quote
+            or not field_value_is_supported(name, evidence.value, evidence.quote)
         ):
             raise HTTPException(502, "A field could not be traced to its cited page.")
 
@@ -152,3 +152,24 @@ def get_or_extract_fields(document_id: int, reviewer_id: int) -> SavedDocumentFi
 
     except psycopg.OperationalError:
         raise HTTPException(503, "The application database is unavailable.") from None
+
+
+def field_value_is_supported(name, value, quote):
+    import re
+
+    lines = [line.strip() for line in quote.splitlines() if line.strip()]
+    if name != "language_score" or not lines or " ".join(lines[0].lower().split()) != "test results overall":
+        return value in quote
+
+    if len(lines) != 3 or " ".join(lines[1].lower().split()) != "listening reading writing speaking band score":
+        return False
+
+    band = r"(?:[0-8](?:\.?[05])?|9(?:\.?0)?)"
+    skill = rf"{band}\s+(?:\|\s*)?(?:[ABC][12]|BI!)\s+"
+    row = re.fullmatch(rf"(?:{skill}){{4}}({band})", lines[2], re.I)
+    if not row:
+        return False
+
+    raw = row[1]
+    expected = raw[0] + "." + raw[1] if len(raw) == 2 else raw
+    return value == expected
