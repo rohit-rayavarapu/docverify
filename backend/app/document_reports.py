@@ -31,6 +31,56 @@ class SavedVerificationReport(BaseModel):
     generated_at: datetime
 
 
+def report_with_language_score(db, document_id, report):
+    checks = [
+        check for check in report.checks
+        if check.get("check") == "english_language_requirement"
+    ]
+    if not checks:
+        return report
+
+    row = db.execute(
+        """
+        SELECT f.fields->'language_score', e.pages
+        FROM document_fields f
+        JOIN document_extractions e ON e.document_id = f.document_id
+        WHERE f.document_id = %s
+        """,
+        (document_id,),
+    ).fetchone()
+    if not row or not isinstance(row[0], dict):
+        return report
+
+    evidence, pages = row
+    value = evidence.get("value")
+    page = evidence.get("page")
+    quote = evidence.get("quote")
+    if not isinstance(value, str) or not value.strip() or not isinstance(page, int):
+        return report
+    if not isinstance(quote, str) or not quote.strip() or not isinstance(pages, list):
+        return report
+    if not any(
+        p.get("page") == page and quote in (p.get("text") or "")
+        for p in pages if isinstance(p, dict)
+    ):
+        return report
+
+    # language_score can also come from a different exam.
+    # Label it IELTS only when the cited page identifies IELTS.
+    is_ielts = any(
+        p.get("page") == page and "ielts" in (p.get("text") or "").lower()
+        for p in pages if isinstance(p, dict)
+    )
+    label = "IELTS overall band" if is_ielts else "Reported language score"
+    for check in checks:
+        decision = check.get("explanation") or ""
+        check["explanation"] = (
+            f"{label}: {value} (page {page}). "
+            f"{decision} Source text: {quote}"
+        )
+    return report
+
+
 def read_saved_report(db, document_id: int, reviewer_id: int) -> SavedVerificationReport | None:
     row = db.execute(
         """
@@ -49,7 +99,7 @@ def read_saved_report(db, document_id: int, reviewer_id: int) -> SavedVerificati
 
     return SavedVerificationReport(
         document_id=document_id,
-        report=VerificationReport.model_validate(row[0]),
+        report=report_with_language_score(db, document_id, VerificationReport.model_validate(row[0])),
         model_name=row[1],
         prompt_version=row[2],
         generated_at=row[3],
@@ -98,13 +148,14 @@ def read_report_input(db, document_id: int, reviewer_id: int) -> dict:
     row = db.execute(
         """
         SELECT d.document_type, c.detected_type, c.evidence_page,
-               c.evidence_quote, e.pages, f.fields
+               c.evidence_quote, e.pages, f.fields, a.english_required
         FROM documents d
+        JOIN applications a ON a.id = d.application_id
         JOIN document_classifications c ON c.document_id = d.id
         JOIN document_extractions e ON e.document_id = d.id
         JOIN document_fields f ON f.document_id = d.id
         WHERE d.id = %s AND d.applicant_id <> %s
-        FOR SHARE OF d, c, e, f
+        FOR SHARE OF d, c, e, f, a
         """,
         (document_id, reviewer_id),
     ).fetchone()
@@ -112,14 +163,14 @@ def read_report_input(db, document_id: int, reviewer_id: int) -> dict:
     if row is None:
         raise HTTPException(409, "Document evidence is incomplete. Please retry.")
 
-    submitted, detected, page, quote, pages, fields = row
+    submitted, detected, page, quote, pages, fields, english_required = row
     return {
         "submitted_type": submitted,
         "detected_type": detected,
         "classification_citation": {"page": page, "quote": quote} if page and quote else None,
         "pages": pages,
         "fields": fields,
-        "english_required": None,
+        "english_required": english_required,
     }
 
 

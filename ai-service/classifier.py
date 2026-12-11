@@ -50,6 +50,21 @@ def unknown() -> Classification:
     return Classification(document_type="Unknown", page=None, quote=None)
 
 
+def supported_ielts_ukvi_heading(text: str) -> str | None:
+    lines = text.splitlines()
+    normalized = {" ".join(line.casefold().split()) for line in lines}
+    required = {
+        "test report form",
+        "listening reading writing speaking band score",
+    }
+    if not required.issubset(normalized):
+        return None
+    for line in lines:
+        if " ".join(line.casefold().split()) == "ielts academic for ukvi":
+            return line.strip()
+    return None
+
+
 def classify_document(pages: list[dict]) -> Classification:
     text_by_page = {
         page["page"]: page["text"]
@@ -58,6 +73,13 @@ def classify_document(pages: list[dict]) -> Classification:
     }
     if not text_by_page:
         return unknown()
+
+    for page_number, text in sorted(text_by_page.items()):
+        heading = supported_ielts_ukvi_heading(text)
+        if heading:
+            return Classification(
+                document_type="Language certificate", page=page_number, quote=heading
+            )
 
     base_url = os.environ["OLLAMA_URL"].rstrip("/")
     payload = {

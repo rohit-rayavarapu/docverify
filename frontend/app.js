@@ -150,6 +150,25 @@ async function loadDocuments() {
 const filePicker = byId("pdf-file");
 const selection = byId("selected-files");
 
+const categoryPicker = byId("document-type");
+const fileHelp = byId("file-help");
+const defaultFileHelp = fileHelp.textContent;
+
+function updateFileLimit() {
+  const single = categoryPicker.value === "IELTS certificate";
+  if (single && filePicker.files.length > 1) {
+    filePicker.value = "";
+    uploadMessage.textContent = "Select one file for the IELTS certificate.";
+    renderSelection();
+  }
+  filePicker.multiple = !single;
+  fileHelp.textContent = single
+    ? "Choose one IELTS certificate per application. PDF, JPG or PNG, up to 5 MiB and 25 megapixels per image."
+    : defaultFileHelp;
+}
+categoryPicker.addEventListener("change", updateFileLimit);
+updateFileLimit();
+
 function renderSelection() {
   selection.replaceChildren();
   const files = Array.from(filePicker.files);
@@ -185,6 +204,7 @@ filePicker.addEventListener("change", () => {
 });
 uploadForm.addEventListener("reset", () => {
   byId("selected-files").textContent = "No files selected";
+  queueMicrotask(updateFileLimit);
 });
 
 uploadForm.addEventListener("submit", async (event) => {

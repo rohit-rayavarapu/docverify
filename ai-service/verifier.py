@@ -1,12 +1,13 @@
 import json
 import os
+import re
 from pathlib import Path
 from typing import Literal
 from urllib.request import Request, urlopen
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from classifier import supported_memo_heading
+from classifier import supported_ielts_ukvi_heading, supported_memo_heading
 
 
 PROMPT_VERSION = "v1"
@@ -143,6 +144,19 @@ def verify_category(
             quote_lines = {line.strip().casefold() for line in document.quote.splitlines()}
             page_lines = {line.strip().casefold() for line in page_text.splitlines()}
             heading_supported = heading in quote_lines and heading in page_lines
+            if not heading_supported and detected_type == "Language certificate":
+                heading_supported = any(
+                    re.fullmatch(
+                        r"ielts[ \t]+(?:(?:academic|general[ \t]+training)[ \t]+)?"
+                        r"overall[ \t]+band(?:[ \t]+score)?[ \t]*:[ \t]*"
+                        r"(?:[0-8](?:\.[05])?|9(?:\.0)?)",
+                        line,
+                    )
+                    for line in quote_lines & page_lines
+                )
+            if not heading_supported and detected_type == "Language certificate":
+                ukvi_heading = supported_ielts_ukvi_heading(page_text)
+                heading_supported = ukvi_heading is not None and document.quote == ukvi_heading
             if not heading_supported and detected_type == "Transcript":
                 heading_supported = document.quote == supported_memo_heading(page_text)
 
@@ -166,7 +180,7 @@ def verify_category(
     else:
         rule_chunk = MATCH_CHUNK
         explanation = (
-            f"The submitted category and the cited document heading "
+            f"The submitted category and the cited page evidence "
             f"both identify a {detected_type}."
         )
 

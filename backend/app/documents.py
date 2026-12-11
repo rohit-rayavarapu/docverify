@@ -40,7 +40,7 @@ def require_applicant(user: RegisteredUser = Depends(current_user)) -> Registere
 def upload_document(
     file: UploadFile = File(...),
     application: str = Form("My application", min_length=1, max_length=120),
-    document_type: Literal["Transcript", "Degree certificate", "Language certificate", "Other"] = Form("Other"),
+    document_type: Literal["Transcript", "Degree certificate", "Language certificate", "IELTS certificate", "Other language certificate", "Other"] = Form("Other"),
     notes: str = Form("", max_length=1000),
     applicant: RegisteredUser = Depends(require_applicant),
 ):
@@ -51,7 +51,7 @@ def upload_document(
 def upload_batch(
     files: list[UploadFile] = File(...),
     application: str = Form("My application", min_length=1, max_length=120),
-    document_type: Literal["Transcript", "Degree certificate", "Language certificate", "Other"] = Form("Other"),
+    document_type: Literal["Transcript", "Degree certificate", "Language certificate", "IELTS certificate", "Other language certificate", "Other"] = Form("Other"),
     notes: str = Form("", max_length=1000),
     applicant: RegisteredUser = Depends(require_applicant),
 ):
@@ -64,6 +64,11 @@ def store_documents(files, application, document_type, notes, applicant_id):
         raise HTTPException(422, "Enter an application name")
     if not 1 <= len(files) <= 10:
         raise HTTPException(422, "Choose between 1 and 10 files")
+    is_ielts = {"IELTS certificate": True, "Other language certificate": False}.get(document_type)
+    if is_ielts and len(files) != 1:
+        raise HTTPException(422, "Choose one IELTS certificate for this application.")
+    if is_ielts is not None:
+        document_type = "Language certificate"
     notes = notes.strip()
     saved = []
     try:
@@ -81,6 +86,20 @@ def store_documents(files, application, document_type, notes, applicant_id):
                 """,
                 (applicant_id, title),
             ).fetchone()[0]
+            if document_type == "Language certificate" and is_ielts is not False:
+                previous = connection.execute(
+                    """
+                    SELECT bool_or(is_ielts IS TRUE), bool_or(is_ielts IS NULL)
+                    FROM documents
+                    WHERE application_id = %s AND document_type = 'Language certificate'
+                    """,
+                    (application_id,),
+                ).fetchone()
+                if previous[0]:
+                    raise HTTPException(409, "This application already has an IELTS certificate.")
+                if is_ielts and previous[1]:
+                    raise HTTPException(409, "An existing language certificate has no exam type. "
+                                            "Its exam type must be confirmed before adding IELTS.")
             for file in files:
                 filename = PureWindowsPath(file.filename or "").name.strip()
                 content = file.file.read(MAX_BYTES + 1)
@@ -91,13 +110,13 @@ def store_documents(files, application, document_type, notes, applicant_id):
                 row = connection.execute(
                     """
                     INSERT INTO documents (applicant_id, original_filename, pdf_content,
-                                           application_id, document_type, notes, media_type)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                                           application_id, document_type, notes, media_type, is_ielts)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT (applicant_id, sha256(pdf_content))
                         WHERE NOT historical_duplicate DO NOTHING
                     RETURNING id, original_filename, submitted_at, review_status
                     """,
-                    (applicant_id, filename, content, application_id, document_type, notes, media_type),
+                    (applicant_id, filename, content, application_id, document_type, notes, media_type, is_ielts),
                 ).fetchone()
                 if row is None:
                     raise HTTPException(

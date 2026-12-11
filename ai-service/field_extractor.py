@@ -67,6 +67,72 @@ def resolve_applicant_name(text_by_page, model_evidence):
         return None
     return candidate
 
+def ielts_table_scores(text):
+    # Accept printed bands such as 7.5 and OCR forms such as 75 or 90.
+    band = r"(?:[0-8](?:\.?[05])?|9(?:\.?0)?)"
+
+    # Each skill column contains a score followed by a level such as C2.
+    skill = rf"{band}[ \t]+[ABC][12][ \t]+"
+
+    table = re.compile(
+        r"^[ \t]*Test[ \t]+Results[ \t]+Overall[ \t]*\r?\n"
+        r"[ \t]*Listening[ \t]+Reading[ \t]+Writing[ \t]+Speaking"
+        r"[ \t]+Band[ \t]+Score[ \t]*\r?\n(?:[ \t]*\r?\n)*"
+        rf"[ \t]*(?:{skill}){{4}}(?P<overall>{band})[ \t]*(?=\r?$)",
+        re.IGNORECASE | re.MULTILINE,
+    )
+
+    for match in table.finditer(text):
+        raw = match["overall"]
+        score = raw[0] + "." + raw[1] if len(raw) == 2 else raw
+        yield score, match.group()
+
+def resolve_ielts_overall_band(text_by_page, fields):
+    pattern = re.compile(
+        r"\s*IELTS\s+(?:(?:Academic|General Training)\s+)?"
+        r"overall\s+band(?:\s+score)?\s*:\s*"
+        r"(?P<score>[0-8](?:\.[05])?|9(?:\.0)?)\s*",
+        re.IGNORECASE,
+    )
+    candidates = {}
+    for page_number, text in text_by_page.items():
+        # Read the five-column IELTS results table from saved OCR.
+        band_token = r"(?:[0-8](?:\.?[05])?|9(?:\.?0)?)"
+        skill_cell = rf"{band_token}[ \t]+(?:\|[ \t]*)?(?:[ABC][12]|BI!)[ \t]+"
+        table_pattern = (
+            r"^[ \t]*Test[ \t]+Results[ \t]+Overall[ \t]*\r?\n"
+            r"[ \t]*Listening[ \t]+Reading[ \t]+Writing[ \t]+Speaking"
+            r"[ \t]+Band[ \t]+Score[ \t]*\r?\n(?:[ \t]*\r?\n)*"
+            rf"[ \t]*(?:{skill_cell}){{4}}(?P<overall>{band_token})[ \t]*(?=\r?$)"
+        )
+        for table_match in re.finditer(table_pattern, text, re.IGNORECASE | re.MULTILINE):
+            raw_band = table_match.group("overall")
+            band = raw_band[0] + "." + raw_band[1] if len(raw_band) == 2 else raw_band
+            candidates.setdefault(
+                float(band),
+                FieldEvidence(value=band, page=page_number, quote=table_match.group()),
+            )
+        for line in text.splitlines():
+            match = pattern.fullmatch(line)
+            if match is None:
+                continue
+
+            score = match.group("score")
+            candidates.setdefault(
+                float(score),
+                FieldEvidence(value=score, page=page_number, quote=line),
+            )
+
+            grade = fields.grade
+            if grade is not None and grade.page == page_number:
+                if grade.quote.strip() == line.strip():
+                    fields.grade = None
+
+    if len(candidates) == 1:
+        fields.language_score = next(iter(candidates.values()))
+    elif len(candidates) > 1:
+        fields.language_score = None
+
 
 def extract_fields(pages: list[dict]) -> DocumentFields:
     text_by_page = {
@@ -115,4 +181,5 @@ def extract_fields(pages: list[dict]) -> DocumentFields:
             setattr(fields, name, None)
 
     fields.applicant_name = resolve_applicant_name(text_by_page, fields.applicant_name)
+    resolve_ielts_overall_band(text_by_page, fields)
     return fields
