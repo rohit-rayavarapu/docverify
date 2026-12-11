@@ -354,9 +354,25 @@ function documentLabel(doc) {
   return label;
 }
 
+function confirmDecision(filename, decision) {
+  const dialog = document.getElementById("decision-dialog");
+  const submit = document.getElementById("decision-submit");
+  const action = decision === "Approved" ? "Approve" : "Reject";
+  document.getElementById("decision-title").textContent = action + " this document?";
+  document.getElementById("decision-file").textContent = filename;
+  submit.textContent = action + " document";
+  submit.dataset.action = action.toLowerCase();
+  dialog.returnValue = "";
+  dialog.showModal();
+  return new Promise(resolve => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "confirm"), { once: true });
+  });
+}
+
 async function decide(doc, decision, item) {
-  if (!window.confirm('Set "' + doc.original_filename + '" to ' + decision + '? This decision is final.')) return;
   const token = accessToken;
+  if (!await confirmDecision(doc.original_filename, decision)) return;
+  if (token !== accessToken || !item.isConnected) return;
   const buttons = item.querySelectorAll("button");
   buttons.forEach(button => { button.disabled = true; });
   try {
@@ -513,6 +529,7 @@ function renderReviewerReport(container, saved) {
 
   const report = saved.report;
   const labels = {
+    credential_revocation: "Credential revocation",
     document_category: "Document category",
     transcript_completeness: "Transcript completeness",
     institution_recognition: "Institution recognition",
@@ -533,14 +550,25 @@ function renderReviewerReport(container, saved) {
   const coverage = add(metrics, "span", report.confidence_score + "% evidence coverage");
   coverage.title = report.supported_checks + " of " + report.applicable_checks + " applicable checks have both citations.";
 
+  const nav = add(container, "nav", "");
+  nav.className = "rr-nav";
+  nav.setAttribute("aria-label", "Report sections");
   const label = add(container, "label", "Report section");
   const select = add(label, "select", "");
-  function option(value, text) {
-    add(select, "option", text).value = value;
+  function option(value, text, status) {
+    add(select, "option", status ? text + " — " + status : text).value = value;
+    const button = add(nav, "button", text);
+    button.type = "button";
+    button.value = value;
+    if (status) add(button, "small", status);
+    button.addEventListener("click", () => {
+      select.value = value;
+      display();
+    });
   }
   option("overview", "Summary");
   checks.forEach((check, index) => {
-    option(String(index), (labels[check.check] || check.check) + " — " + check.status);
+    option(String(index), labels[check.check] || check.check, check.status);
   });
   option("metadata", "Technical details");
 
@@ -550,6 +578,9 @@ function renderReviewerReport(container, saved) {
   panel.setAttribute("aria-label", "Selected report section");
 
   function display() {
+    for (const button of nav.children) {
+      button.setAttribute("aria-pressed", String(button.value === select.value));
+    }
     panel.replaceChildren();
     if (select.value === "overview") {
       add(panel, "h3", "Summary");
