@@ -106,7 +106,7 @@ For this sample, check the following:
 
 - The category and completeness findings cite page 1. The institution check cites the Northbridge demo registry.
 - The demo grade table converts `87/100` to `B`. Open the grade finding to inspect its document quote and versioned rule citation.
-- The current backend supplies an unknown application-level English requirement, so the language finding goes to **Needs Review**. With the four other applicable checks fully cited, the expected evidence coverage is **80% (4/5)**. The demo revocation check does not apply to this transcript.
+- The backend reads the English requirement from the application record. For this walkthrough, leave the requirement unset. The English check then shows **Needs Review**. When English is required, DocVerify compares the cited IELTS Academic overall band with the minimum in the retrieved policy. With the four other applicable checks fully cited, the expected evidence coverage is **80% (4/5)**. The demo revocation check does not apply to this transcript.
 - Close and reopen the report. The saved report should have the same generation timestamp. Technical details identify the configured model and report prompt version.
 
 Evidence coverage is the percentage of applicable checks with both document evidence and a knowledge citation. The report's overall status can be **Verified**, **Needs Review**, or **Rejected**. Its status and coverage support the human decision. Generating the report leaves the reviewer's **Approve** and **Reject** actions available.
