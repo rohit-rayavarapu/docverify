@@ -24,3 +24,8 @@ jobs:
         run: |
           docker compose run --rm --no-deps -T ai-service python - \
             < tests/phase4/test_ielts_single_line.py
+
+      - name: Run Case 05 issuer mismatch and matching-score control
+        run: |
+          docker compose run --rm --no-deps -T ai-service python - \
+            < tests/phase4/test_ielts_issuer_mismatch.py
