@@ -11,7 +11,7 @@ permissions:
 jobs:
   applicant-reviewer:
     name: Applicant upload and reviewer report in Chromium
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       POSTGRES_PASSWORD: local-ci-only
