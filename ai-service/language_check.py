@@ -49,7 +49,7 @@ def check_language(fields, pages, passages, *, english_required: bool | None):
     # Accept an explicitly labeled overall band from the cited passage.
     # A component score such as “Reading: 7.0” cannot establish the overall band.
     overall = re.search(
-        r"(?im)^[ \t]*overall[ \t]+band(?:[ \t]+score)?[ \t]*:[ \t]*"
+        r"(?im)^[ \t]*(?:IELTS[ \t]+Academic[ \t]+)?overall[ \t]+band(?:[ \t]+score)?[ \t]*:[ \t]*"
         r"([0-9](?:\.[05])?)[ \t]*\r?$",
         quote,
     )
