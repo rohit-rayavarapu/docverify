@@ -148,3 +148,58 @@ Start-Process 'http://127.0.0.1:8001/docs'
 ```
 
 After authenticating as an independent reviewer, use `POST /api/reviewer/documents/{document_id}/report` to generate or reuse the report and `GET` on the same path to read it. An eligible document with no saved report returns `null` on GET. Use the ID assigned to your own test upload.
+
+## System architecture
+
+Applicants upload documents through the frontend. Reviewers use the same frontend to inspect the AI report and record their decision.
+
+```mermaid
+flowchart TD
+    U["Applicant or reviewer"] --> F["Frontend"]
+    F --> B["Backend API"]
+    B --> D["PostgreSQL application database"]
+    B --> A["AI service"]
+    A --> O["Ollama models"]
+    A --> V["PostgreSQL vector database"]
+```
+
+## Entity-relationship diagram
+
+Each edge is labeled with the referencing column in the application database. The separate vector database stores knowledge passages and their embeddings.
+
+```mermaid
+erDiagram
+    document_extractions ||--o| document_classifications : "document_id"
+    document_extractions ||--o| document_fields : "document_id"
+    documents ||--o| document_extractions : "document_id"
+    documents ||--o| document_verification_reports : "document_id"
+    users ||--o{ applications : "applicant_id"
+    users ||--o{ documents : "applicant_id"
+    users |o--o{ documents : "reviewed_by"
+    users ||--o{ login_sessions : "user_id"
+```
+
+## RAG and AI architecture
+
+The indexer embeds versioned knowledge passages. During verification, retrieved passages supply the policy evidence and saved document pages supply the page evidence.
+
+```mermaid
+flowchart TD
+    K["Versioned knowledge files"] --> I["Chunk and embed passages"]
+    I --> V["pgvector knowledge index"]
+    Q["Verification query"] --> R["Retrieve relevant passages"]
+    V --> R
+    P["PDF text or OCR pages"] --> E["Classify and extract cited fields"]
+    E --> C["Run verification checks"]
+    R --> C
+    C --> S["Validate citations and save report"]
+    S --> H["Human review"]
+```
+
+[Phase 3 RAG architecture PDF](docs/phase3/DocVerify-Phase3-RAG.pdf)
+
+## CI/CD and local deployment
+
+GitHub Actions runs the project CI checks, the IELTS regression tests and the Chromium applicant-upload-to-reviewer-report test. The regression tests cover an overall band at the policy minimum, a below-minimum score and a conflicting issuer score. Open the Actions tab for the result on the commit being deployed.
+
+For local deployment, update the checkout to the intended merged revision and run `docker compose up -d --build --wait` from the repository root. Check the services with `docker compose ps`, then open the frontend and generate a sample report. The setup instructions cover database initialization, model downloads and knowledge indexing for a fresh installation.
