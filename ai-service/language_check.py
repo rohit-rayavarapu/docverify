@@ -95,6 +95,29 @@ def check_language(fields, pages, passages, *, english_required: bool | None):
         "overall_band": citation.model_dump(),
     }
 
+    # The demo fixture explicitly labels an issuer-record score on the cited page.
+    # Preserve the original line as evidence if it contradicts the displayed band.
+    for issuer_line in page_text.splitlines():
+        issuer_match = re.fullmatch(
+            r"Issuer record for this sample:\s*overall\s+band\s*:?\s*"
+            r"(?P<band>[0-8](?:\.[05])?|9(?:\.0)?)",
+            issuer_line.strip(), re.IGNORECASE,
+        )
+        if issuer_match is None:
+            continue
+        issuer_band = Decimal(issuer_match.group("band"))
+        if issuer_band != score:
+            result["document_citations"]["issuer_record"] = {
+                "page": page_number, "quote": issuer_line,
+            }
+            result["status"] = "Needs Review"
+            result["explanation"] = (
+                f"The displayed IELTS overall band of {score} conflicts with the "
+                f"issuer-record band of {issuer_band} on page {page_number}. "
+                "Reviewer assessment is required."
+            )
+            return result
+
     rule = next(
         (
             p for p in passages
