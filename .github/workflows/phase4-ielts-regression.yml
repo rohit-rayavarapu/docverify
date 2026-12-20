@@ -1,0 +1,26 @@
+name: Phase 4 IELTS regression
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  ielts-single-line:
+    name: IELTS decisions and policy citations
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      POSTGRES_PASSWORD: local-ci-only
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build AI service
+        run: docker compose build ai-service
+
+      - name: Run Case 01 and Case 06
+        run: |
+          docker compose run --rm --no-deps -T ai-service python - \
+            < tests/phase4/test_ielts_single_line.py
