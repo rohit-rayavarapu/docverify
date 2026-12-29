@@ -174,6 +174,7 @@ erDiagram
     documents ||--o| document_extractions : "document_id"
     documents ||--o| document_verification_reports : "document_id"
     users ||--o{ applications : "applicant_id"
+    applications ||--o{ documents : "application_id, applicant_id"
     users ||--o{ documents : "applicant_id"
     users |o--o{ documents : "reviewed_by"
     users ||--o{ login_sessions : "user_id"
@@ -203,3 +204,11 @@ flowchart TD
 GitHub Actions runs the project CI checks, the IELTS regression tests and the Chromium applicant-upload-to-reviewer-report test. The regression tests cover an overall band at the policy minimum, a below-minimum score and a conflicting issuer score. Open the Actions tab for the result on the commit being deployed.
 
 For local deployment, update the checkout to the intended merged revision and run `docker compose up -d --build --wait` from the repository root. Check the services with `docker compose ps`, then open the frontend and generate a sample report. The setup instructions cover database initialization, model downloads and knowledge indexing for a fresh installation.
+
+
+## Project documentation
+
+- [Phase 3 RAG architecture](docs/phase3/DocVerify-Phase3-RAG.pdf)
+- [Phase 4 evaluation and testing report](docs/phase4/DocVerify-Phase-4-Evaluation-and-Testing-Report.pdf)
+- [API documentation](docs/phase5/API.md)
+- [OpenAPI specification](docs/phase5/openapi.json)
