@@ -212,3 +212,7 @@ For local deployment, update the checkout to the intended merged revision and ru
 - [Phase 4 evaluation and testing report](docs/phase4/DocVerify-Phase-4-Evaluation-and-Testing-Report.pdf)
 - [API documentation](docs/phase5/API.md)
 - [OpenAPI specification](docs/phase5/openapi.json)
+
+## Recorded presentation
+
+[Watch the DocVerify AI presentation and live demo](https://docs.google.com/videos/d/1y6SIsvdD4hCz4eBSP8CLU-ekymqq2QRgTuGTdAtOm8c/edit?usp=drive_link)
