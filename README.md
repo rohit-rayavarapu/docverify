@@ -215,4 +215,4 @@ For local deployment, update the checkout to the intended merged revision and ru
 
 ## Recorded presentation
 
-[Watch the DocVerify AI presentation and live demo](https://docs.google.com/videos/d/1y6SIsvdD4hCz4eBSP8CLU-ekymqq2QRgTuGTdAtOm8c/edit?usp=drive_link)
+[Watch the DocVerify AI presentation and live demo](https://drive.google.com/file/d/1VImcNxi3Y6h_e-jSYBzAWktSBVal2PCC/view?usp=drive_link)
